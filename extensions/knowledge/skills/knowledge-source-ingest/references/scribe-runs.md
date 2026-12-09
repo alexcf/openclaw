@@ -32,10 +32,16 @@ direct messages and group DMs are included.
    write resume notes, plans or instructions for a later run on the page.
    Create the page with `knowledge_save_page` (type `note`) on the first run,
    writing the prompt's start date.
-3. **Channels.** Every `channel-list` and `read` call passes `readAs`
-   explicitly; never omit it, since the default reads with the user token
-   whenever one is configured. Call `channel-list` with `limit: 200` and, while
-   a result has `nextPageToken`, again with it as `pageToken`. A page can be
+3. **Channels.** Every `channel-list` and `read` call passes `output: "file"`
+   and `readAs` explicitly; never omit `readAs`, since the default reads with
+   the user token whenever one is configured. The tool saves the complete
+   JSON result and returns its `path` and `bytes`. Read channel IDs, workspace
+   identity and pagination from that file, never from a reconstructed copy.
+   If file output is unavailable or a capture cannot be read, stop with
+   `Scribe status: failed — Slack source capture is unavailable` before
+   creating manifests, uploading attachments or advancing checkpoints.
+   Call `channel-list` with `limit: 200` and, while the captured result has
+   `nextPageToken`, again with it as `pageToken`. A page can be
    short or empty and still have a `nextPageToken`. Archived conversations are
    left out (don't pass `includeArchived`).
    - With `readAs: "bot"`: every channel the bot is a member of. Read these
@@ -60,7 +66,9 @@ direct messages and group DMs are included.
 4. **Order.** A channel without a checkpoint line counts as the oldest, so a
    newly joined channel goes first; then channels by the date they were last
    finished, oldest first. Every channel gets its turn across runs.
-5. **Read.** Pass the channel's `readAs` from step 3 on every call.
+5. **Read.** Pass `output: "file"` and the channel's `readAs` from step 3
+   on every call. Inspect the captured JSON programmatically for pagination
+   and thread roots; preserve the file unchanged for normalization.
    - **History.** `read` with `after` set to 3 days before the channel's newest
      ingested `ts` (never before `Start`), or for a new channel to midnight of
      `Start` in the owner's time zone (ISO 8601 with its offset). The 3-day
@@ -79,12 +87,14 @@ direct messages and group DMs are included.
      received. A reply to a thread that has no checkpoint line (quiet for 90
      days, or older than `Start`) is not seen.
 
-   Save every result as JSON. A channel whose reads hold nothing newer than its
+   Use each returned file directly; never transcribe or regenerate message
+   JSON from tool display text, and never invent timestamps or pagination.
+   A channel whose reads hold nothing newer than its
    checkpoint gets its finished date and does not count toward the run's
    channels.
 
-6. **Normalize.** Run `scripts/slack-read-normalize.mjs` over the saved
-   results of the channel, with `--team` set to the listing's `teamId` and
+6. **Normalize.** Run `scripts/slack-read-normalize.mjs` with each captured
+   `read` file as an `--input`, with `--team` set to the listing's `teamId` and
    `--channel`. Item IDs are `<channel>/<ts>`. Authors and mentioned users are
    named only from what `read` returned (author profile, bot name or
    `userProfiles`), otherwise by their stable Slack user ID; never look names
